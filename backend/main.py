@@ -498,19 +498,19 @@ def process_scene_mode(np_img: np.ndarray, lux: int, language: str = "en-US") ->
 # Falls back to enhanced YOLO-based spatial description if no key / API error.
 
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
-_gemini_cache: Dict[str, Any] = {"key": None, "model": None}
+_gemini_cache: Dict[str, Any] = {"key": None, "model": None, "models": [], "cooldowns": {}}
 
-# Preferred models, in order — fastest reliable flash models first.
+# Preferred models, in order — highest free-tier quota & fastest reliable models first.
 # gemini-3.8-flash / gemini-flash-latest hang on generateContent for this
-# endpoint, and gemini-2.5-flash is 404 for new users, so they rank last /
-# are omitted. Newer "thinking" models need maxOutputTokens >= 300 because
-# hidden reasoning tokens count against the output budget.
+# endpoint, and tts/image/0-quota models are skipped.
 _GEMINI_MODEL_PREFERENCES = [
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
     "gemini-3.6-flash",
-    "gemini-3.5-flash",
-    "gemini-3.7-flash",
+    "gemini-3-flash-preview",
+    "gemini-4-hydrogen",
+    "gemma-4-26b-a4b-it",
+    "gemma-4-31b-it",
 ]
 
 
@@ -525,9 +525,17 @@ def _gemini_rest_request(url: str, payload: Optional[dict] = None, timeout: int 
 
 def _get_gemini_candidates() -> Optional[tuple]:
     """Return (api_key, [candidate model names in preference order]) or None."""
-    cached_key, cached_model = _gemini_cache["key"], _gemini_cache["model"]
-    if cached_key and cached_model:
-        return cached_key, [cached_model]
+    cached_key = _gemini_cache["key"]
+    cached_model = _gemini_cache["model"]
+    cached_models = _gemini_cache["models"]
+    if cached_key and cached_models:
+        now = time.time()
+        cooldowns = _gemini_cache["cooldowns"]
+        ready = [m for m in cached_models if now >= cooldowns.get(m, 0)]
+        ordered = ready if ready else list(cached_models)
+        if cached_model and cached_model in ordered:
+            ordered = [cached_model] + [m for m in ordered if m != cached_model]
+        return cached_key, ordered
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -535,7 +543,7 @@ def _get_gemini_candidates() -> Optional[tuple]:
         return None
 
     try:
-        # Discover an available vision-capable model for this API key
+        # Discover available vision-capable text-out models for this API key
         listing = _gemini_rest_request(
             f"{_GEMINI_API_BASE}/models?key={api_key}", timeout=15
         )
@@ -544,15 +552,18 @@ def _get_gemini_candidates() -> Optional[tuple]:
             for m in listing.get("models", [])
             if "generateContent" in m.get("supportedGenerationMethods", [])
         ]
-        # Prefer listed models first, then any other flash model, then anything
+        skip = ("-tts", "-image", "omni", "gemini-3.8-flash", "gemini-flash-latest")
         candidates = [m for pref in _GEMINI_MODEL_PREFERENCES for m in available if m == pref]
-        candidates += [m for m in available if "flash" in m and m not in candidates]
-        candidates += [m for m in available if m not in candidates]
+        candidates += [
+            m for m in available
+            if "flash" in m and not any(x in m for x in skip) and m not in candidates
+        ]
         if not candidates:
             print("[Gemini] No generateContent-capable model available for this key")
             return None
         _gemini_cache["key"] = api_key
-        print(f"[Gemini] Model candidates: {candidates[:4]}")
+        _gemini_cache["models"] = candidates
+        print(f"[Gemini] Model candidates: {candidates[:6]}")
         return api_key, candidates
     except Exception as e:
         print(f"[Gemini] Model discovery failed: {e}")
@@ -569,17 +580,22 @@ def _gemini_generate(parts: list, max_tokens: int, timeout: float, temperature: 
     if config is None:
         return None
     api_key, model_candidates = config
-    for model_name in model_candidates[:3]:
+    deadline = time.time() + float(timeout)
+    for model_name in model_candidates[:7]:
+        remaining = deadline - time.time()
+        if remaining < 0.4:
+            break
         for use_thinking_cfg in (True, False):
             generation = {"temperature": temperature, "maxOutputTokens": max_tokens}
             if use_thinking_cfg:
                 generation["thinkingConfig"] = {"thinkingLevel": "minimal"}
             payload = {"contents": [{"parts": parts}], "generationConfig": generation}
             try:
+                req_timeout = max(0.4, deadline - time.time())
                 response = _gemini_rest_request(
                     f"{_GEMINI_API_BASE}/models/{model_name}:generateContent?key={api_key}",
                     payload=payload,
-                    timeout=timeout,
+                    timeout=min(float(timeout), req_timeout),
                 )
                 candidates = response.get("candidates", [])
                 cparts = candidates[0].get("content", {}).get("parts", []) if candidates else []
@@ -591,7 +607,19 @@ def _gemini_generate(parts: list, max_tokens: int, timeout: float, temperature: 
             except urllib.error.HTTPError as e:
                 if e.code == 400 and use_thinking_cfg:
                     continue  # model doesn't accept thinkingConfig: retry plain
-                print(f"[Gemini] {model_name} HTTP {e.code} — trying next model")
+                if _gemini_cache["model"] == model_name:
+                    _gemini_cache["model"] = None
+                if e.code == 429:
+                    _gemini_cache["cooldowns"][model_name] = time.time() + 60
+                    print(f"[Gemini] {model_name} HTTP 429 (cooldown 60s) — trying next model")
+                elif e.code == 503:
+                    _gemini_cache["cooldowns"][model_name] = time.time() + 15
+                    print(f"[Gemini] {model_name} HTTP 503 (cooldown 15s) — trying next model")
+                elif e.code == 404:
+                    _gemini_cache["cooldowns"][model_name] = time.time() + 3600
+                    print(f"[Gemini] {model_name} HTTP 404 (disabled 1h) — trying next model")
+                else:
+                    print(f"[Gemini] {model_name} HTTP {e.code} — trying next model")
                 break
             except Exception as e:
                 print(f"[Gemini] {model_name} error ({e}) — trying next model")
