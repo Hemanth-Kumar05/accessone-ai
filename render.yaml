@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: accessone-ai-backend
+    runtime: docker
+    plan: standard
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false

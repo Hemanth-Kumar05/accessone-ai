@@ -1,0 +1,15 @@
+# Exclude Python backend, local native folders (use CNG/prebuild on EAS), and local caches
+/android
+/ios
+.env
+.venv/
+backend/
+yolov8n.pt
+Dockerfile
+.dockerignore
+render.yaml
+requirements.txt
+.expo/
+*.log
+__pycache__/
+*.py[cod]

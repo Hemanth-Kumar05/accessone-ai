@@ -1,0 +1,40 @@
+{
+  "cli": {
+    "version": ">= 27.10.0"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EXPO_PUBLIC_API_URL": "http://192.168.1.5:8000/api/v1",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ncximtlqhuijkwyjsslh.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_hO48kuobCy_NAH1AFwXSlQ_7C6n0S2o",
+        "NEXT_PUBLIC_SUPABASE_URL": "https://ncximtlqhuijkwyjsslh.supabase.co",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_hO48kuobCy_NAH1AFwXSlQ_7C6n0S2o"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "NPM_CONFIG_LEGACY_PEER_DEPS": "true",
+        "EXPO_PUBLIC_API_URL_FORCE": "1",
+        "EXPO_PUBLIC_API_URL": "https://accessone-ai-qrft.onrender.com/api/v1",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ncximtlqhuijkwyjsslh.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_hO48kuobCy_NAH1AFwXSlQ_7C6n0S2o",
+        "NEXT_PUBLIC_SUPABASE_URL": "https://ncximtlqhuijkwyjsslh.supabase.co",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_hO48kuobCy_NAH1AFwXSlQ_7C6n0S2o"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}
