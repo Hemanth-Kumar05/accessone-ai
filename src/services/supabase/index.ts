@@ -8,3 +8,4 @@ export * from './profiles';
 export * from './vision';
 export * from './hearing';
 export * from './activity';
+export * from './safety';
