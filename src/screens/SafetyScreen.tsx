@@ -33,6 +33,7 @@ import * as Haptics from '../utils/haptics';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 import { EmergencyContact, safetyService, SosEvent } from '../services/supabase/safety';
+import { api } from '../services/api';
 
 type WorkflowMode = 'test' | 'live';
 
@@ -64,6 +65,8 @@ export const SafetyScreen: React.FC = () => {
   // 2-step confirmation modal
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [bannerMessage, setBannerMessage] = useState<string | null>(null);
+  const [guardianEmail, setGuardianEmail] = useState<string | null>(null);
+  const [autoCallAfterSos, setAutoCallAfterSos] = useState(false);
 
   const primaryContact = contacts.find((c) => c.is_primary) || contacts[0] || null;
 
@@ -73,10 +76,12 @@ export const SafetyScreen: React.FC = () => {
       return;
     }
     setLoadingData(true);
-    const [contactsRes, eventsRes] = await Promise.all([
+    const [contactsRes, eventsRes, gEmail] = await Promise.all([
       safetyService.getContacts(user.id),
       safetyService.getSosEvents(user.id),
+      safetyService.getGuardianEmail(user.id),
     ]);
+    setGuardianEmail(gEmail);
     let list = contactsRes.data;
     if (list.length === 0) {
       const imported = await safetyService.importOnboardingGuardian(user.id);
@@ -203,13 +208,37 @@ export const SafetyScreen: React.FC = () => {
       if (error) throw error;
       if (data) setEvents((prev) => [data, ...prev]);
 
-      const phones = contacts.map((c) => c.phone.replace(/\s+/g, '')).join(Platform.OS === 'ios' ? '&' : ',');
-      const body = encodeURIComponent(buildSosBody(currentCoords));
-      const sep = Platform.OS === 'ios' ? '&' : '?';
-      const smsUrl = `sms:${phones}${sep}body=${body}`;
+      const dispatchRes = await api.safety.dispatchSos({
+        userName: displayName,
+        note,
+        latitude: lat,
+        longitude: lng,
+        guardianEmail,
+        contacts: contacts.map((c) => ({ name: c.name, phone: c.phone, is_primary: c.is_primary })),
+        placeVoiceCall: autoCallAfterSos,
+      });
+
+      const statusNotes: string[] = [];
+      if (dispatchRes.emailSent) statusNotes.push('Email sent');
+      if (dispatchRes.smsSentCount > 0) statusNotes.push(`${dispatchRes.smsSentCount} SMS sent`);
+      if (dispatchRes.callPlaced) statusNotes.push('Voice call placed');
+
       setConfirmVisible(false);
-      setBannerMessage(`SOS dispatched to ${contacts.length} contact(s). Opening SMS composer...`);
-      await Linking.openURL(smsUrl);
+
+      if (dispatchRes.smsSentCount === 0) {
+        const phones = ((primaryContact || contacts[0]).phone || '').replace(/[^\d+]/g, '');
+        const body = encodeURIComponent(buildSosBody(currentCoords));
+        const sep = Platform.OS === 'ios' ? '&' : '?';
+        const smsUrl = `sms:${phones}${sep}body=${body}`;
+        const prefix = statusNotes.length ? `${statusNotes.join(' · ')}. ` : '';
+        setBannerMessage(`${prefix}Opening SMS handoff for ${contacts.length} contact(s)...`);
+        await Linking.openURL(smsUrl);
+      } else {
+        setBannerMessage(`SOS sent automatically (${statusNotes.join(' · ')}).`);
+        if (autoCallAfterSos && !dispatchRes.callPlaced && primaryContact) {
+          await handleCallContact(primaryContact.phone);
+        }
+      }
     } catch (e: any) {
       Alert.alert('SOS Error', e?.message || 'Could not complete SOS workflow.');
     } finally {
@@ -367,6 +396,15 @@ export const SafetyScreen: React.FC = () => {
           value={note}
           onChangeText={setNote}
         />
+
+        {mode === 'live' && (
+          <View style={styles.rowBetween}>
+            <Text style={{ flex: 1, color: colors.text, fontSize: scaleFont(12) }}>
+              Call Primary Contact automatically / open dialer after SOS
+            </Text>
+            <Switch value={autoCallAfterSos} onValueChange={setAutoCallAfterSos} />
+          </View>
+        )}
 
         <TouchableOpacity activeOpacity={0.85}
           style={[styles.sosButton, { backgroundColor: colors.sos }]}

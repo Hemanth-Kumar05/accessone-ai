@@ -11,6 +11,7 @@ import socket
 import threading
 import urllib.request
 import urllib.error
+import asyncio
 from typing import Optional, List, Dict, Any, Literal
 from pathlib import Path
 
@@ -1489,6 +1490,109 @@ def bridge_sign_capabilities():
         "fingerspelling_supported": True,
         "recognizer": signkit_recognizer.status(),
     }
+
+class SosContactIn(BaseModel):
+    name: str
+    phone: str
+    is_primary: bool = False
+
+class SosDispatchRequest(BaseModel):
+    userName: str = "User"
+    note: str = ""
+    latitude: float = 0.0
+    longitude: float = 0.0
+    guardianEmail: Optional[str] = None
+    contacts: List[SosContactIn] = []
+    placeVoiceCall: bool = False
+
+def _send_sos_sync(req: SosDispatchRequest) -> Dict[str, Any]:
+    import base64
+    import html
+    import smtplib
+    import ssl
+    import urllib.parse
+    from email.message import EmailMessage
+
+    has_gps = (req.latitude != 0.0 or req.longitude != 0.0)
+    maps_url = f"https://maps.google.com/?q={req.latitude},{req.longitude}" if has_gps else "Not shared"
+    note_line = req.note.strip() if req.note.strip() else "None"
+    body_text = (
+        f"EMERGENCY SOS ALERT\n"
+        f"Person: {req.userName}\n"
+        f"Note: {note_line}\n"
+        f"Location: {maps_url}\n"
+    )
+
+    email_sent = False
+    sms_sent_count = 0
+    call_placed = False
+    errors: List[str] = []
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_APP_PASSWORD", "").strip()
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com").strip()
+    smtp_port = int(os.environ.get("SMTP_PORT", "465"))
+    recipients = [e.strip() for e in [req.guardianEmail or "", os.environ.get("SOS_FALLBACK_EMAIL", "")] if e and "@" in e]
+    recipients = list(dict.fromkeys(recipients))
+
+    if smtp_user and smtp_pass and recipients:
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = f"URGENT: Emergency SOS from {req.userName}"
+            msg["From"] = smtp_user
+            msg["To"] = ", ".join(recipients)
+            msg.set_content(body_text)
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, context=ssl.create_default_context(), timeout=15) as srv:
+                srv.login(smtp_user, smtp_pass)
+                srv.send_message(msg)
+            email_sent = True
+            print(f"[SOS] Email alert sent to {recipients}")
+        except Exception as e:
+            errors.append(f"Email failed: {e}")
+            print(f"[SOS] Email error: {e}")
+
+    tw_sid = os.environ.get("TWILIO_ACCOUNT_SID", "").strip()
+    tw_tok = os.environ.get("TWILIO_AUTH_TOKEN", "").strip()
+    tw_from = os.environ.get("TWILIO_FROM_NUMBER", "").strip()
+    if tw_sid and tw_tok and tw_from and req.contacts:
+        auth = base64.b64encode(f"{tw_sid}:{tw_tok}".encode()).decode()
+        headers = {"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"}
+        for c in req.contacts:
+            phone = c.phone.strip()
+            if not phone:
+                continue
+            try:
+                data = urllib.parse.urlencode({"To": phone, "From": tw_from, "Body": body_text}).encode()
+                r = urllib.request.Request(f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json", data=data, headers=headers)
+                with urllib.request.urlopen(r, timeout=12):
+                    sms_sent_count += 1
+            except Exception as e:
+                errors.append(f"SMS {phone}: {e}")
+
+        if req.placeVoiceCall and os.environ.get("TWILIO_VOICE_ENABLED", "1") == "1":
+            primary = next((c for c in req.contacts if c.is_primary), req.contacts[0])
+            if primary.phone.strip():
+                try:
+                    spoken = html.escape(f"Emergency SOS alert from {req.userName}. Note: {note_line}. Check your SMS or email for GPS location.")
+                    twiml = f"<Response><Say>{spoken}</Say></Response>"
+                    data = urllib.parse.urlencode({"To": primary.phone.strip(), "From": tw_from, "Twiml": twiml}).encode()
+                    r = urllib.request.Request(f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Calls.json", data=data, headers=headers)
+                    with urllib.request.urlopen(r, timeout=12):
+                        call_placed = True
+                except Exception as e:
+                    errors.append(f"Voice call: {e}")
+
+    return {
+        "success": True,
+        "emailSent": email_sent,
+        "smsSentCount": sms_sent_count,
+        "callPlaced": call_placed,
+        "errors": errors,
+    }
+
+@app.post("/api/v1/safety/sos")
+async def dispatch_safety_sos(req: SosDispatchRequest):
+    return await asyncio.to_thread(_send_sos_sync, req)
 
 @app.get("/")
 async def root_health():

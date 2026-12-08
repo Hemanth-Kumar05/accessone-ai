@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, Vibration, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   LayoutGrid,
@@ -23,6 +23,8 @@ import { useAppTheme } from '../theme/ThemeContext';
 import { useUserStore } from '../store/userStore';
 import { featuresFor } from '../constants/disabilities';
 import { useT } from '../i18n/translations';
+import * as Speech from 'expo-speech';
+import { supabase } from '../services/supabase/client';
 
 export type RootTabParamList = {
   Dashboard: undefined;
@@ -37,6 +39,29 @@ const Tab = createBottomTabNavigator<RootTabParamList>();
 
 export const RootNavigator: React.FC = () => {
   const { colors } = useAppTheme();
+  const userId = useUserStore((s) => s.user?.id);
+  const [liveSosBanner, setLiveSosBanner] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    const channel = supabase
+      .channel(`sos-alerts-${userId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'sos_events', filter: `user_id=eq.${userId}` },
+        (payload: any) => {
+          const row = payload?.new;
+          if (!row || row.status !== 'dispatched') return;
+          setLiveSosBanner({ lat: Number(row.latitude || 0), lng: Number(row.longitude || 0) });
+          Vibration.vibrate([0, 300, 120, 300]);
+          Speech.speak('Emergency SOS alert dispatched.');
+        }
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [userId]);
   const { t } = useT();
   // Only the features relevant to the user's disabilities get a tab.
   const disabilities = useUserStore((s) => s.profile?.disabilities);
@@ -46,6 +71,17 @@ export const RootNavigator: React.FC = () => {
     <View style={[styles.rootContainer, { backgroundColor: colors.background }]}>
       {/* Top Persistent Header across all screens */}
       <PersistentHeader />
+
+      {liveSosBanner && (
+        <View style={[styles.sosBanner, { backgroundColor: colors.sos }]} accessibilityLiveRegion="assertive">
+          <Text style={styles.sosBannerText}>
+            EMERGENCY SOS DISPATCHED (GPS: {liveSosBanner.lat}, {liveSosBanner.lng})
+          </Text>
+          <TouchableOpacity onPress={() => setLiveSosBanner(null)} style={styles.sosDismissBtn}>
+            <Text style={styles.sosDismissText}>Dismiss</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* 6-Tab floating pill navigation */}
       <Tab.Navigator
@@ -140,5 +176,30 @@ export const RootNavigator: React.FC = () => {
 const styles = StyleSheet.create({
   rootContainer: {
     flex: 1,
+  },
+  sosBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  sosBannerText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+  sosDismissBtn: {
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  sosDismissText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 12,
   },
 });

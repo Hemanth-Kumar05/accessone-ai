@@ -450,4 +450,32 @@ export const api = {
       return { audioUrl: undefined }; // Local TTS via expo-speech
     },
   },
+
+  safety: {
+    dispatchSos: async (payload: {
+      userName: string;
+      note: string;
+      latitude: number;
+      longitude: number;
+      guardianEmail?: string | null;
+      contacts: Array<{ name: string; phone: string; is_primary: boolean }>;
+      placeVoiceCall?: boolean;
+    }): Promise<{ success: boolean; emailSent: boolean; smsSentCount: number; callPlaced: boolean; errors?: string[] }> => {
+      try {
+        const res = await fetchWithTimeout(
+          `${API_BASE_URL}/safety/sos`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          },
+          15_000
+        );
+        if (!res.ok) throw new Error(`Server status ${res.status}`);
+        return await res.json();
+      } catch {
+        return { success: false, emailSent: false, smsSentCount: 0, callPlaced: false };
+      }
+    },
+  },
 };

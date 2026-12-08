@@ -151,6 +151,19 @@ export const safetyService = {
     }
   },
 
+  async getGuardianEmail(userId: string): Promise<string | null> {
+    try {
+      const { data } = await supabase
+        .from('guardians')
+        .select('email')
+        .eq('user_id', userId)
+        .maybeSingle();
+      return data?.email || null;
+    } catch {
+      return null;
+    }
+  },
+
   async updateSosStatus(userId: string, eventId: string, status: EmergencySosStatus): Promise<{ error: Error | null }> {
     try {
       const { error } = await supabase
