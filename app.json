@@ -74,11 +74,11 @@
       "expo-asset",
       "expo-font"
     ],
+    "owner": "hemanth-kumar05",
     "extra": {
       "eas": {
-        "projectId": "0d0a2af7-deae-43f6-b9c5-09d94635ef28"
+        "projectId": "30087ca2-6515-4b44-af4c-fc6389480f9f"
       }
-    },
-    "owner": "parmcs"
+    }
   }
 }
