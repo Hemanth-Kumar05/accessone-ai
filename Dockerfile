@@ -12,6 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgles2 \
     libgomp1 \
     ffmpeg \
+    tesseract-ocr \
+    flac \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
