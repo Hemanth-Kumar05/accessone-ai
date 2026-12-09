@@ -571,6 +571,46 @@ def _get_gemini_candidates() -> Optional[tuple]:
         return None
 
 
+def _groq_vision_fallback(parts: list, max_tokens: int, timeout: float, temperature: float = 0.0) -> Optional[tuple]:
+    """Fallback to Groq Llama 4 Scout Vision when Gemini/Gemma models fail or hit rate limits."""
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not groq_key:
+        return None
+    content = []
+    for p in parts:
+        if "text" in p:
+            content.append({"type": "text", "text": p["text"]})
+        elif "inline_data" in p:
+            mime = p["inline_data"].get("mime_type", "image/jpeg")
+            b64 = p["inline_data"].get("data", "")
+            if b64:
+                content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+    if not content:
+        return None
+    payload = {
+        "model": "meta-llama/llama-4-scout-17b-16e-instruct",
+        "messages": [{"role": "user", "content": content}],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    req = urllib.request.Request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=max(4.0, float(timeout))) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        text = (data.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+        if text:
+            print("[Groq] Fallback vision succeeded")
+            return text, "groq/llama-4-scout"
+    except Exception as e:
+        print(f"[Groq] Fallback vision failed: {e}")
+    return None
+
+
 def _gemini_generate(parts: list, max_tokens: int, timeout: float, temperature: float = 0.0) -> Optional[tuple]:
     """
     Run one Gemini generateContent call with low-latency settings.
@@ -579,7 +619,7 @@ def _gemini_generate(parts: list, max_tokens: int, timeout: float, temperature: 
     """
     config = _get_gemini_candidates()
     if config is None:
-        return None
+        return _groq_vision_fallback(parts, max_tokens, timeout, temperature)
     api_key, model_candidates = config
     deadline = time.time() + float(timeout)
     for model_name in model_candidates[:7]:
@@ -625,7 +665,7 @@ def _gemini_generate(parts: list, max_tokens: int, timeout: float, temperature: 
             except Exception as e:
                 print(f"[Gemini] {model_name} error ({e}) — trying next model")
                 break
-    return None
+    return _groq_vision_fallback(parts, max_tokens, timeout, temperature)
 
 
 def _encode_jpeg(img: Image.Image, max_side: int, quality: int) -> str:
