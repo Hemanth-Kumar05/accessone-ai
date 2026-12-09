@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import Slider from '@react-native-community/slider';
+import { useIsFocused } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import Svg, { Circle } from 'react-native-svg';
 import { Bot, Camera, Delete, Mic, MicOff, Play, Square, SwitchCamera, Trash2, Volume2 } from 'lucide-react-native';
@@ -219,8 +220,12 @@ const LiveListeningCard: React.FC = () => {
   const phase = useSignKitStore((s) => s.livePhase);
   const phrases = useSignKitStore((s) => s.livePhrases);
   const micOn = useSignKitStore((s) => s.micOn);
+  const isFocused = useIsFocused();
   const micOff = useSignKitStore((s) => s.micOff);
   const clearAll = useSignKitStore((s) => s.clearAll);
+  useEffect(() => {
+    if (!isFocused && isListening) micOff();
+  }, [isFocused, isListening, micOff]);
   const pending = phrases.filter((p) => p.status === 'processing').length;
   const status = isListening
     ? pending
@@ -387,8 +392,15 @@ const SignToVoicePanel: React.FC<{ onSignBack: () => void }> = ({ onSignBack }) 
   const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [running, setRunning] = useState(false);
   const [layout, setLayout] = useState({ width: 1, height: 1 });
+  const isFocused = useIsFocused();
   const cameraRef = useRef<CameraView>(null);
   const runningRef = useRef(false);
+  useEffect(() => {
+    if (!isFocused && running) {
+      runningRef.current = false;
+      setRunning(false);
+    }
+  }, [isFocused, running]);
   // Small capture size: frames upload and process ~5x faster than full-resolution photos.
   const [pictureSize, setPictureSize] = useState<string | undefined>(undefined);
   const holdProgress = useSignKitStore((s) => s.holdProgress);

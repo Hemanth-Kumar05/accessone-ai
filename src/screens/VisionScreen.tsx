@@ -159,6 +159,12 @@ export const VisionScreen: React.FC = () => {
     };
   }, [isLive, isWalking, isFocused, permission?.granted]);
 
+  useEffect(() => {
+    if (!isFocused && isLive) {
+      toggleLive();
+    }
+  }, [isFocused, isLive, toggleLive]);
+
   // Capture from live camera
   const handleCaptureAndAnalyze = async () => {
     if (isScanning) return;
@@ -538,19 +544,19 @@ export const VisionScreen: React.FC = () => {
           style={[
             styles.auxControlBtn,
             {
-              backgroundColor: isLive ? colors.primaryFixed : colors.surfaceContainerHigh,
-              borderColor: colors.border,
+              backgroundColor: isLive ? '#DC2626' : colors.surfaceContainerHigh,
+              borderColor: isLive ? '#DC2626' : colors.border,
             },
           ]}
           onPress={toggleLive}
           accessibilityLabel={isLive ? 'Disable Live continuous scan' : 'Enable Live continuous scan'}
           accessibilityRole="button"
         >
-          <Video size={18} color={isLive ? colors.onPrimaryFixed : colors.primary} />
+          <Video size={18} color={isLive ? '#FFFFFF' : colors.primary} />
           <Text
             style={[
               styles.auxBtnText,
-              { color: isLive ? colors.onPrimaryFixed : colors.text, fontSize: scaleFont(11) },
+              { color: isLive ? '#FFFFFF' : colors.text, fontSize: scaleFont(11) },
             ]}
           >
             {isLive ? t('visionLiveOn') : t('visionLiveOff')}

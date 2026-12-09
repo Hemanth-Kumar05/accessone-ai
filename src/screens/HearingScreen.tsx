@@ -15,6 +15,7 @@ import {
   Activity,
   X,
 } from 'lucide-react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { useAppTheme } from '../theme/ThemeContext';
 import { useHearingStore, SoundRadarEvent } from '../store/hearingStore';
 import { useUserStore } from '../store/userStore';
@@ -32,6 +33,7 @@ const SUPPORTED_LANGUAGES = [
 ];
 
 export const HearingScreen: React.FC = () => {
+  const isFocused = useIsFocused();
   const { colors, scaleFont } = useAppTheme();
   const { t, lang } = useT();
   const appLanguage = useUserStore((s) => s.language);
@@ -67,6 +69,12 @@ export const HearingScreen: React.FC = () => {
 
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!isFocused && isListening) {
+      toggleListening();
+    }
+  }, [isFocused, isListening, toggleListening]);
 
   useEffect(() => {
     return () => {
