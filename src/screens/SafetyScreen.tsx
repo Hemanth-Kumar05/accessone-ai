@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Alert,
   Linking,
   Modal,
@@ -304,10 +305,12 @@ export const SafetyScreen: React.FC = () => {
   };
 
   return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={90}>
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
     >
       <Text style={[styles.pageTitle, { color: colors.text, fontSize: scaleFont(24) }]}>Safety Assist</Text>
       <Text style={[styles.subtitle, { color: colors.textMuted, fontSize: scaleFont(13) }]}>
@@ -691,6 +694,7 @@ export const SafetyScreen: React.FC = () => {
         </View>
       </Modal>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 };
 

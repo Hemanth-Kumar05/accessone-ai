@@ -1078,8 +1078,8 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
     events: List[Dict[str, Any]] = []
     now_time = time.strftime("%I:%M %p")
 
-    # 1. Fire / Smoke Alarm: 2800 - 3400 Hz narrowband harmonic peak
-    if 2800 <= peak_freq <= 3400 and prominence > 9.0 and decibels >= 48:
+    # 1. Fire / Smoke Alarm: 2700 - 3600 Hz narrowband harmonic peak
+    if 2700 <= peak_freq <= 3600 and prominence > 10.0 and decibels >= 54:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": f"Fire / Smoke Alarm ({int(peak_freq)}Hz Tone)",
@@ -1091,7 +1091,7 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "time": now_time,
         })
     # 2. Emergency Siren: 650 - 1650 Hz strong tonal peak
-    elif 650 <= peak_freq <= 1650 and prominence > 6.5 and decibels >= 56 and frame_cv < 0.70:
+    elif 650 <= peak_freq <= 1650 and prominence > 7.5 and decibels >= 60 and frame_cv < 0.65:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": f"Emergency Siren Alert ({int(peak_freq)}Hz)",
@@ -1102,8 +1102,8 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "confidence": min(0.96, round(float(prominence / 18.0), 2)),
             "time": now_time,
         })
-    # 3. Music is Playing: rich full-spectrum sustained bass + mid + treble harmony
-    elif sub_bass_ratio >= 0.10 and speech_band_ratio >= 0.25 and treble_ratio >= 0.04 and frame_cv < 0.65 and decibels >= 42:
+    # 3. Music is Playing: steady sustained full-spectrum harmony (avoid voice bursts)
+    elif sub_bass_ratio >= 0.14 and speech_band_ratio >= 0.25 and treble_ratio >= 0.06 and frame_cv < 0.40 and decibels >= 52:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": "Music is Playing",
@@ -1116,8 +1116,8 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
         })
     # 4. Car Sound: continuous engine/road rumble OR narrowband vehicle horn
     elif (
-        (sub_bass_ratio > 0.50 and frame_cv < 0.45 and treble_ratio < 0.08 and decibels >= 42)
-        or (380 <= peak_freq <= 620 and prominence > 7.0 and frame_cv < 0.55 and treble_ratio < 0.04 and decibels >= 52)
+        (sub_bass_ratio > 0.55 and frame_cv < 0.40 and treble_ratio < 0.06 and decibels >= 52)
+        or (380 <= peak_freq <= 620 and prominence > 8.0 and frame_cv < 0.50 and treble_ratio < 0.04 and decibels >= 56)
     ):
         horn_note = "Horn" if peak_freq >= 380 else "Engine / Traffic"
         events.append({
@@ -1130,8 +1130,8 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "confidence": min(0.92, round(max(sub_bass_ratio, prominence / 16.0), 2)),
             "time": now_time,
         })
-    # 5. Door Knock: 1-3 sharp isolated percussive knock impulses with very high crest factor
-    elif 70 <= peak_freq <= 340 and crest_factor >= 5.2 and 1 <= spike_count <= 3 and decibels >= 45:
+    # 5. Door Knock: 1-4 sharp isolated low-frequency percussive knocks (not vocal plosives)
+    elif 70 <= peak_freq <= 320 and crest_factor >= 5.8 and 1 <= spike_count <= 4 and speech_band_ratio < 0.45 and decibels >= 52:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": "Door Knock / Entry Alert",
@@ -1143,7 +1143,7 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "time": now_time,
         })
     # 6. Someone is Walking (Footsteps): rhythmic low-mid percussive pulses
-    elif (sub_bass_ratio + low_mid_ratio) > 0.45 and 2 <= spike_count <= 12 and crest_factor >= 2.4 and zcr < 0.14 and decibels >= 36:
+    elif (sub_bass_ratio + low_mid_ratio) > 0.55 and 2 <= spike_count <= 10 and crest_factor >= 2.8 and zcr < 0.10 and decibels >= 46:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": "Someone is Walking",
@@ -1155,7 +1155,7 @@ def analyze_acoustic_events(samples: np.ndarray, sample_rate: int = 16000) -> tu
             "time": now_time,
         })
     # 7. Animal Sound (bark / meow / bird chirp): bursty harmonic calls
-    elif 450 <= peak_freq <= 4800 and prominence > 4.8 and frame_cv >= 0.45 and spike_count >= 1 and decibels >= 42:
+    elif 500 <= peak_freq <= 4500 and prominence > 6.5 and frame_cv >= 0.55 and spike_count >= 1 and decibels >= 50:
         events.append({
             "id": f"s-{uuid.uuid4().hex[:6]}",
             "title": "Animal Sound",
@@ -1307,8 +1307,12 @@ def transcribe_hearing_audio(req: HearingTranscribeRequest):
             except Exception as e:
                 print(f"[Hearing API] ASR invocation failed: {e}")
 
+        # If real speech was transcribed, drop non-emergency false triggers (music/footsteps/animal/door)
+        if transcript:
+            sound_events = [ev for ev in sound_events if ev.category in ("alarm", "siren")]
+
         # Add "Someone is Speaking" sound event when voice is transcribed or detected clearly
-        if (transcript or (is_speech_candidate and decibels >= 38)) and not sound_events:
+        if (transcript or (is_speech_candidate and decibels >= 44)) and not sound_events:
             sound_events.append(SoundEventItem(
                 id=f"sp-{uuid.uuid4().hex[:6]}",
                 title="Someone is Speaking",
