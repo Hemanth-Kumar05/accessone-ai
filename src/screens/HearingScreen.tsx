@@ -254,6 +254,8 @@ export const HearingScreen: React.FC = () => {
             </View>
             <View style={{ flex: 1 }}>
               <Text
+                numberOfLines={1}
+                ellipsizeMode="tail"
                 style={[
                   styles.statusTitle,
                   {
@@ -268,7 +270,7 @@ export const HearingScreen: React.FC = () => {
               >
                 {getStatusLabel()}
               </Text>
-              <Text style={[styles.statusSub, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
+              <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.statusSub, { color: colors.textMuted, fontSize: scaleFont(11) }]}>
                 {isListening
                   ? liveInterimText || (isSpeechActive ? 'Voice detected — capturing phrase...' : 'Auto-detects speech pauses for instant captions')
                   : 'Tap Start to begin live captioning & sound alerts'}
