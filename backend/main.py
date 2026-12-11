@@ -1683,7 +1683,7 @@ async def auth_verified():
         <p>Your account is confirmed. You can now close this page and sign in to the app.</p></div></body></html>"""
     )
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health_check():
     return {
         "status": "healthy",
