@@ -1579,7 +1579,29 @@ def _send_sos_sync(req: SosDispatchRequest) -> Dict[str, Any]:
     recipients = [e.strip() for e in [req.guardianEmail or "", os.environ.get("SOS_FALLBACK_EMAIL", "")] if e and "@" in e]
     recipients = list(dict.fromkeys(recipients))
 
-    if smtp_user and smtp_pass and recipients:
+    sos_webhook_url = os.environ.get("SOS_WEBHOOK_URL", "").strip()
+    if sos_webhook_url and recipients:
+        try:
+            payload = json.dumps({
+                "to": ", ".join(recipients),
+                "subject": f"URGENT: Emergency SOS from {req.userName}",
+                "body": body_text,
+            }).encode("utf-8")
+            wh_req = urllib.request.Request(
+                sos_webhook_url,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(wh_req, timeout=15) as resp:
+                resp.read()
+            email_sent = True
+            print(f"[SOS] Email alert sent via webhook to {recipients}")
+        except Exception as e:
+            errors.append(f"Webhook email failed: {e}")
+            print(f"[SOS] Webhook email error: {e}")
+
+    if not email_sent and smtp_user and smtp_pass and recipients:
         try:
             msg = EmailMessage()
             msg["Subject"] = f"URGENT: Emergency SOS from {req.userName}"
