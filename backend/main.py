@@ -572,11 +572,9 @@ def _get_gemini_candidates() -> Optional[tuple]:
 
 
 def _groq_vision_fallback(parts: list, max_tokens: int, timeout: float, temperature: float = 0.0) -> Optional[tuple]:
-    """Fallback to Groq Llama 4 Scout Vision when Gemini/Gemma models fail or hit rate limits."""
-    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
-    if not groq_key:
-        return None
+    """Backup AI fallback: Groq (text-only) + OpenRouter (:free vision/text models)."""
     content = []
+    has_image = False
     for p in parts:
         if "text" in p:
             content.append({"type": "text", "text": p["text"]})
@@ -584,30 +582,53 @@ def _groq_vision_fallback(parts: list, max_tokens: int, timeout: float, temperat
             mime = p["inline_data"].get("mime_type", "image/jpeg")
             b64 = p["inline_data"].get("data", "")
             if b64:
+                has_image = True
                 content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     if not content:
         return None
-    payload = {
-        "model": "meta-llama/llama-4-scout-17b-16e-instruct",
-        "messages": [{"role": "user", "content": content}],
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-    }
-    req = urllib.request.Request(
-        "https://api.groq.com/openai/v1/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json", "User-Agent": "AccessOneAI/1.0"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=max(4.0, float(timeout))) as resp:
+
+    def _call_openai(url: str, key: str, model: str) -> Optional[tuple]:
+        payload = {"model": model, "messages": [{"role": "user", "content": content}], "temperature": temperature, "max_tokens": max_tokens}
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "AccessOneAI/1.0"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=max(5.0, float(timeout))) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         text = (data.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
-        if text:
-            print("[Groq] Fallback vision succeeded")
-            return text, "groq/llama-4-scout"
-    except Exception as e:
-        print(f"[Groq] Fallback vision failed: {e}")
+        return (text, model) if text else None
+
+    if not has_image:
+        groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+        if groq_key:
+            for gm in ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"):
+                try:
+                    res = _call_openai("https://api.groq.com/openai/v1/chat/completions", groq_key, gm)
+                    if res:
+                        print(f"[Groq] Text fallback succeeded ({gm})")
+                        return res
+                except Exception as e:
+                    print(f"[Groq] {gm} failed: {e}")
+
+    or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if or_key:
+        or_models = (
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "meta/muse-ember-1.1:free",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        )
+        for om in or_models:
+            try:
+                res = _call_openai("https://openrouter.ai/api/v1/chat/completions", or_key, om)
+                if res:
+                    print(f"[OpenRouter] Fallback succeeded ({om})")
+                    return res
+            except Exception as e:
+                print(f"[OpenRouter] {om} failed: {e}")
     return None
 
 
