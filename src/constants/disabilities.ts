@@ -38,18 +38,19 @@ export const DISABILITY_OPTIONS: DisabilityOption[] = [
     description: 'Combined vision, hearing and communication support',
     features: ['vision', 'hearing', 'bridge'],
   },
-  {
-    id: 'locomotor',
-    label: 'Locomotor / Physical',
-    description: 'Accessible voice, text reading and sign communication tools',
-    features: ['vision', 'bridge'],
-  },
-  {
-    id: 'cognitive',
-    label: 'Intellectual / Learning',
-    description: 'Text read aloud, simple phrases and communication help',
-    features: ['vision', 'bridge'],
-  },
+  // Future Scope (RPwD Act): Locomotor & Intellectual profiles
+  // {
+  // id: 'locomotor',
+  // label: 'Locomotor / Physical',
+  // description: 'Accessible voice, text reading and sign communication tools',
+  // features: ['vision', 'bridge'],
+  // },
+  // {
+  // id: 'cognitive',
+  // label: 'Intellectual / Learning',
+  // description: 'Text read aloud, simple phrases and communication help',
+  // features: ['vision', 'bridge'],
+  // },
 ];
 
 /** Features shown for a set of disabilities. */
