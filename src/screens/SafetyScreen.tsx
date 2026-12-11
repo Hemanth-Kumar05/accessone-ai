@@ -82,7 +82,7 @@ export const SafetyScreen: React.FC = () => {
       safetyService.getSosEvents(user.id),
       safetyService.getGuardianEmail(user.id),
     ]);
-    setGuardianEmail(gEmail);
+    setGuardianEmail(gEmail || user?.email || null);
     let list = contactsRes.data;
     if (list.length === 0) {
       const imported = await safetyService.importOnboardingGuardian(user.id);
@@ -214,7 +214,7 @@ export const SafetyScreen: React.FC = () => {
         note,
         latitude: lat,
         longitude: lng,
-        guardianEmail,
+        guardianEmail: guardianEmail || user?.email || null,
         contacts: contacts.map((c) => ({ name: c.name, phone: c.phone, is_primary: c.is_primary })),
         placeVoiceCall: autoCallAfterSos,
       });
@@ -233,6 +233,7 @@ export const SafetyScreen: React.FC = () => {
         const smsUrl = `sms:${phones}${sep}body=${body}`;
         const prefix = statusNotes.length ? `${statusNotes.join(' · ')}. ` : '';
         setBannerMessage(`${prefix}Opening SMS handoff for ${contacts.length} contact(s)...`);
+        if (dispatchRes.emailSent) Alert.alert('SOS Email Sent', `Emergency email sent to ${guardianEmail || user?.email || 'guardian'}.`);
         await Linking.openURL(smsUrl);
       } else {
         setBannerMessage(`SOS sent automatically (${statusNotes.join(' · ')}).`);
