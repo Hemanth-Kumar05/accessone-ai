@@ -596,7 +596,7 @@ def _groq_vision_fallback(parts: list, max_tokens: int, timeout: float, temperat
     req = urllib.request.Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {groq_key}", "Content-Type": "application/json", "User-Agent": "AccessOneAI/1.0"},
         method="POST",
     )
     try:
