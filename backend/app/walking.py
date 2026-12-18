@@ -66,6 +66,39 @@ def _name(label: str, lang: str = "en") -> str:
     return SPOKEN.get(label, label)
 
 
+def _detect_close_wall(np_img: np.ndarray, lang: str) -> Optional[Dict[str, Any]]:
+    """
+    Fast (< 5 ms) local check for a flat wall/door very close to the camera.
+    COCO-trained YOLOv8n has no 'wall' class, so when Gemini times out or a
+    blank wall fills the frame, low pixel-to-pixel edge energy + low variance
+    catches the obstruction immediately.
+    """
+    if np_img is None or np_img.size == 0:
+        return None
+    small = np_img[::4, ::4]
+    gray = (
+        0.299 * small[:, :, 0] + 0.587 * small[:, :, 1] + 0.114 * small[:, :, 2]
+        if small.ndim == 3
+        else small.astype(np.float32)
+    )
+    mean_luma = float(gray.mean())
+    if mean_luma < 25.0:
+        return None  # covered lens or pitch-dark room — avoid false wall alerts
+    std_luma = float(gray.std())
+    dx = float(np.abs(np.diff(gray, axis=1)).mean())
+    dy = float(np.abs(np.diff(gray, axis=0)).mean())
+    edge_energy = (dx + dy) * 0.5
+    if edge_energy < 2.8 and std_luma < 22.0:
+        if lang == "hi":
+            say = "रुकें। ठीक आगे दीवार या कोई सतह है।"
+        elif lang == "pa":
+            say = "ਰੁਕੋ। ਬਿਲਕੁਲ ਅੱਗੇ ਕੰਧ ਜਾਂ ਕੋਈ ਸਤ੍ਹਾ ਹੈ।"
+        else:
+            say = "Stop. Wall or surface very close ahead."
+        return {"level": "stop", "say": say, "objects": []}
+    return None
+
+
 def yolo_verdict(np_img: np.ndarray, model, language: str = "en-US") -> Dict[str, Any]:
     if model is None:
         return {"level": "clear", "say": "", "objects": []}
@@ -210,6 +243,10 @@ def walk_guidance(
     except Exception as e:
         print(f"[Walk] YOLO error: {e}")
         yolo = {"level": "clear", "say": "", "objects": []}
+    if yolo["level"] == "clear" and not yolo.get("objects"):
+        wall_hit = _detect_close_wall(np_img, lang)
+        if wall_hit:
+            yolo = wall_hit
     t_yolo = time.time()
 
     # Immediate danger seen locally: answer now instead of waiting for the cloud.
